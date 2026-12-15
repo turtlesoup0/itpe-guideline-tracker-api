@@ -20,6 +20,7 @@
 import argparse
 import asyncio
 import sys
+import unicodedata
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -163,13 +164,18 @@ class SeedAction:
     warning: str | None = None
 
 
+def _title_key(title: str) -> str:
+    # NFKC: 'N²SF' 와 'N2SF' 처럼 호환 문자만 다른 제목을 같은 문서로 본다
+    return normalize_title(unicodedata.normalize("NFKC", title))
+
+
 def _same_document(item: dict, row: ExistingRow) -> bool:
     if row.agency_code != item["agency_code"]:
         url_a = normalize_decision_url(item.get("source_url"))
         url_b = normalize_decision_url(row.source_url)
         # 다른 기관이어도 같은 원문 URL이면 같은 문서
         return bool(url_a) and url_a == url_b
-    if normalize_title(row.title) == normalize_title(item["title"]):
+    if _title_key(row.title) == _title_key(item["title"]):
         return True
     url_a = normalize_decision_url(item.get("source_url"))
     return bool(url_a) and url_a == normalize_decision_url(row.source_url)
