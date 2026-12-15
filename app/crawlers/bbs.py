@@ -145,7 +145,7 @@ class BbsCrawler(BaseCrawler):
         if attr_title:
             # "제목-첨부파일 있음", "제목(새 글)" 패턴 정제
             attr_title = re.sub(r"\(새 글\)", "", attr_title)
-            attr_title = re.sub(r"-첨부파일 있음$", "", attr_title).strip()
+            attr_title = re.sub(r"-첨부파일 (있음|없음)$", "", attr_title).strip()
             if len(attr_title) >= 3:
                 title = attr_title
             else:

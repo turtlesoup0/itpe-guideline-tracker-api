@@ -116,6 +116,21 @@ AGENCY_SEEDS: list[AgencySeed] = [
             ),
             # AI 기본법(2026.01.22 시행) 가이드라인 5종 — KOSA 통합 페이지에서 수집
             # 투명성/안전성/고영향 판단/사업자 책무/영향평가
+            # KOSA SW사업 대가 자료실 — 「SW사업 대가산정 가이드」(매년 개정, 기출·모의 6회)와
+            # AI 사업 대가산정 참고자료 등. 테이블형 게시판(span.bbsSubjectText / span.bbsRowDate).
+            CrawlTarget(
+                label="SW사업 대가산정 자료실 (KOSA)",
+                source_type="bbs_list",
+                url="https://www.sw.or.kr/site/sw/ex/board/List.do?cbIdx=276",
+                schedule="monthly",
+                list_selector="table tbody tr",
+                title_selector="span.bbsSubjectText",
+                date_selector="span.bbsRowDate",
+                link_selector="td.left a",
+                pagination_param="pageIndex",
+                max_pages=3,
+                keyword_filter=GUIDELINE_KEYWORDS + ["대가"],
+            ),
             CrawlTarget(
                 label="AI 기본법 가이드라인 (KOSA 통합)",
                 source_type="bbs_list",  # static_pubs 모듈로 라우팅 (URL 매칭)
@@ -316,6 +331,23 @@ AGENCY_SEEDS: list[AgencySeed] = [
                 max_pages=15,
                 keyword_filter=GUIDELINE_KEYWORDS + ["배포", "발간"],
                 # NIA 공지사항은 실제 가이드라인·발간물 안내가 많음 → guideline 유지
+            ),
+            # 정보시스템 감리자료실 — 지능정보기술 감리 실무 가이드, 감리 발주·수행가이드,
+            # 운영·유지보수 감리 점검 가이드 등. 감리 가이드류는 기출·모의 7회 출제됐지만
+            # 발간물/공지 게시판에는 올라오지 않아 그동안 수집되지 않았다.
+            # (2026-12 확인: 목록 구조가 발간물 게시판과 같은 .board_type01 템플릿)
+            CrawlTarget(
+                label="정보시스템 감리자료실",
+                source_type="bbs_list",
+                url="https://www.nia.or.kr/site/nia_kor/ex/bbs/List.do?cbIdx=99860",
+                schedule="monthly",
+                list_selector=".board_type01 li",
+                title_selector="a",
+                date_selector="span.src",
+                pagination_param="pageIndex",
+                max_pages=5,
+                # 대가 산정계산기(엑셀) 공지 등은 soft 태그(keyword_matched=False)로 남는다
+                keyword_filter=GUIDELINE_KEYWORDS,
             ),
             # NIA 보도자료 (참고용 — 대부분 홍보성, 선별 수집)
             CrawlTarget(
