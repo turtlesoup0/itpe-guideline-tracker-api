@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.crawl_decision import CrawlDecision, DecisionOutcome
 from app.models.guideline import ExclusionCategory, Guideline
+from app.services.protection import is_protected
 from app.services.url_key import normalize_decision_url
 
 logger = logging.getLogger(__name__)
@@ -36,6 +37,7 @@ async def exclude_guideline(
     guideline: Guideline,
     category: ExclusionCategory,
     note: str | None = None,
+    force: bool = False,
 ) -> Guideline:
     """가이드라인을 수집 제외 처리한다 (멱등).
 
@@ -43,8 +45,16 @@ async def exclude_guideline(
         ExclusionError: category=other 인데 사유 메모가 없을 때.
             분류가 'other'로 몰리면 주기 분석이 아무것도 도출할 수 없으므로
             최소한 사람이 남긴 문장은 받아 둔다.
+        ExclusionError: 출제 이력(exam_refs)이 있는 보호 항목인데 force 가 아닐 때.
+            시험에 나온 문서는 실수로 숨기지 않도록 한 번 더 확인을 받는다.
     """
     note = (note or "").strip() or None
+
+    if is_protected(guideline) and not force:
+        raise ExclusionError(
+            f"출제 이력이 있는 항목입니다({guideline.exam_refs}). "
+            "제외하려면 force=true 로 다시 요청하세요."
+        )
 
     if category == ExclusionCategory.OTHER and not note:
         raise ExclusionError("분류가 '기타'일 때는 사유 메모가 필요합니다.")

@@ -183,6 +183,14 @@ class Guideline(Base, TimestampMixin):
         Text, nullable=True, comment="제외 사유 메모 (category=other 일 때 필수)"
     )
 
+    # 기출·모의 출제 이력 — 예: "137회 관리, 134회 응용, 모의 129회".
+    # 값이 있으면 "보호" 항목: 수집 제외·병합 정리 대상에서 빠진다
+    # (app/services/protection.py). 시험에 나온 문서가 정리 과정에서
+    # 사라지는 것을 막는 것이 목적이다.
+    exam_refs: Mapped[str | None] = mapped_column(
+        Text, nullable=True, comment="기출·모의 출제 이력 (값이 있으면 제외·병합 보호)"
+    )
+
     # Relations
     mandate: Mapped["Mandate | None"] = relationship(back_populates="guidelines")
     versions: Mapped[list["GuidelineVersion"]] = relationship(

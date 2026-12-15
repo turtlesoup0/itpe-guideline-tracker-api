@@ -90,6 +90,7 @@ class GuidelineOut(BaseModel):
     excluded_at: datetime | None = None
     exclusion_category: str | None = None
     exclusion_note: str | None = None
+    exam_refs: str | None = None
     latest_published_date: date | None = None
     version_count: int = 0
 
@@ -341,6 +342,8 @@ class ExcludeIn(BaseModel):
     """수집 제외 요청."""
     category: ExclusionCategory
     note: str | None = None
+    # 출제 이력(exam_refs)이 있는 보호 항목을 제외할 때만 true
+    force: bool = False
 
 
 @router.post("/guidelines/{guideline_id}/exclude", response_model=GuidelineOut)
@@ -356,7 +359,9 @@ async def exclude(
     """
     guideline = await _get_guideline_or_404(db, guideline_id)
     try:
-        await exclude_guideline(db, guideline, payload.category, payload.note)
+        await exclude_guideline(
+            db, guideline, payload.category, payload.note, force=payload.force
+        )
     except ExclusionError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     await db.commit()
