@@ -24,11 +24,12 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.exclusion_rule import ExclusionRuleCandidate, RuleCandidateStatus
 from app.models.guideline import ExclusionCategory, Guideline
+from app.services.noise_rules import NOTE_PREFIX as NOISE_NOTE_PREFIX
 
 logger = logging.getLogger(__name__)
 
@@ -143,6 +144,13 @@ async def analyze_exclusions(db: AsyncSession) -> list[Candidate]:
         await db.execute(
             select(Guideline.title, Guideline.exclusion_category)
             .where(Guideline.excluded_at.is_not(None))
+            # 활성 잡음 규칙이 일괄 제외한 행은 사람의 판단이 아니다
+            .where(
+                or_(
+                    Guideline.exclusion_note.is_(None),
+                    Guideline.exclusion_note.not_like(f"{NOISE_NOTE_PREFIX}%"),
+                )
+            )
         )
     ).all()
     active_titles = list(

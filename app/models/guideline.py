@@ -14,6 +14,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     Enum,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -23,7 +24,6 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin
-
 
 # ── Enums ────────────────────────────────────────────────
 
@@ -189,6 +189,13 @@ class Guideline(Base, TimestampMixin):
     # 사라지는 것을 막는 것이 목적이다.
     exam_refs: Mapped[str | None] = mapped_column(
         Text, nullable=True, comment="기출·모의 출제 이력 (값이 있으면 제외·병합 보호)"
+    )
+
+    # 시험 관련도 점수 (app/services/relevance.py). 기본 목록은 임계값 이상만 보여준다.
+    # 잡음을 지우지 않고 내리기 위한 값 — None 이면 조회 시 계산한다.
+    exam_relevance: Mapped[float | None] = mapped_column(
+        Float, nullable=True, index=True,
+        comment="시험 관련도 점수 (relevance.score; 높을수록 시험에 가까움)",
     )
 
     # Relations

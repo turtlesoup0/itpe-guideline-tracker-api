@@ -26,6 +26,10 @@ from app.services.url_key import normalize_decision_url
 logger = logging.getLogger(__name__)
 
 MANUAL_STAGE = "manual"
+# 활성 잡음 규칙(app/services/noise_rules.py)이 기존 행에 일괄 적용한 제외.
+# 사람의 판단이 아니므로 주기 분석(exclusion_analysis)의 학습 입력에서 뺀다.
+NOISE_RULE_STAGE = "noise_rule"
+RESTORABLE_STAGES = frozenset({MANUAL_STAGE, NOISE_RULE_STAGE})
 
 
 class ExclusionError(ValueError):
@@ -38,6 +42,7 @@ async def exclude_guideline(
     category: ExclusionCategory,
     note: str | None = None,
     force: bool = False,
+    stage: str = MANUAL_STAGE,
 ) -> Guideline:
     """가이드라인을 수집 제외 처리한다 (멱등).
 
@@ -63,7 +68,7 @@ async def exclude_guideline(
     guideline.exclusion_category = category
     guideline.exclusion_note = note
 
-    await _mark_decision_excluded(db, guideline, category, note)
+    await _mark_decision_excluded(db, guideline, category, note, stage)
 
     logger.info(
         "수집 제외: [%s] %s (%s)",
@@ -84,7 +89,7 @@ async def restore_guideline(db: AsyncSession, guideline: Guideline) -> Guideline
     guideline.exclusion_note = None
 
     decision = await _find_decision(db, guideline)
-    if decision is not None and decision.stage == MANUAL_STAGE:
+    if decision is not None and decision.stage in RESTORABLE_STAGES:
         await db.delete(decision)
 
     logger.info("수집 제외 해제: %s", guideline.title[:60])
@@ -120,6 +125,7 @@ async def _mark_decision_excluded(
     guideline: Guideline,
     category: ExclusionCategory,
     note: str | None,
+    stage: str = MANUAL_STAGE,
 ) -> None:
     """재수집 차단용 판정 기록을 남긴다.
 
@@ -130,12 +136,13 @@ async def _mark_decision_excluded(
         logger.debug("source_url 없음 — 판정 기록 생략: %s", guideline.title[:60])
         return
 
-    reason = f"수동 제외 [{category.value}]" + (f": {note}" if note else "")
+    label = "수동 제외" if stage == MANUAL_STAGE else "규칙 제외"
+    reason = f"{label} [{category.value}]" + (f": {note}" if note else "")
     existing = await _find_decision(db, guideline)
 
     if existing is not None:
         existing.outcome = DecisionOutcome.EXCLUDED
-        existing.stage = MANUAL_STAGE
+        existing.stage = stage
         existing.reason = reason
         existing.title = guideline.title[:500]
         return
@@ -150,7 +157,7 @@ async def _mark_decision_excluded(
             )[:1000],
             title=guideline.title[:500],
             outcome=DecisionOutcome.EXCLUDED,
-            stage=MANUAL_STAGE,
+            stage=stage,
             reason=reason,
             keyword_matched=None,
         )

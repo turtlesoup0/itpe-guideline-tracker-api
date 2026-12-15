@@ -35,6 +35,11 @@ from app.services.exclusion import (
     exclude_guideline,
     restore_guideline,
 )
+from app.services.relevance import (
+    DEFAULT_MIN_RELEVANCE,
+    threshold_for,
+)
+from app.services.relevance import score as relevance_score
 
 router = APIRouter(tags=["guidelines"])
 
@@ -91,6 +96,7 @@ class GuidelineOut(BaseModel):
     exclusion_category: str | None = None
     exclusion_note: str | None = None
     exam_refs: str | None = None
+    exam_relevance: float | None = None
     latest_published_date: date | None = None
     version_count: int = 0
 
@@ -153,13 +159,30 @@ async def list_guidelines(
     category: GuidelineCategory | None = Query(None, description="분야 필터"),
     item_type: ItemType | None = Query(None, description="유형: guideline | announcement"),
     q: str | None = Query(None, description="제목 텍스트 검색"),
-    sort_by: str = Query("title", description="정렬: title | latest_date | version_count"),
+    sort_by: str = Query(
+        "title", description="정렬: title | latest_date | version_count | relevance"
+    ),
     excluded: bool = Query(
         False, description="true면 수집 제외 처리된 항목만 조회 (기본: 제외 안 된 항목만)"
     ),
+    min_relevance: float | None = Query(
+        None,
+        description=(
+            "시험 관련도 하한 (유형 무관). 생략하면 유형별 기본값 "
+            f"{DEFAULT_MIN_RELEVANCE} 이상만 (q 검색·excluded 조회는 거르지 않음). "
+            "0 이하면 전체"
+        ),
+    ),
+    include_low: bool = Query(
+        False, description="true면 관련도와 무관하게 전체 (min_relevance 무시)"
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> list[dict]:
-    """가이드라인/발표 목록 조회."""
+    """가이드라인/발표 목록 조회.
+
+    기본 목록은 시험 관련도(exam_relevance)가 낮은 잡음을 숨긴다 — 행은 그대로이고
+    include_low=true 또는 min_relevance=0 으로 전체를 볼 수 있다.
+    """
     from app.models.agency import Agency
 
     stmt = (
@@ -196,9 +219,19 @@ async def list_guidelines(
     result = await db.execute(stmt)
     guidelines = list(result.scalars().all())
 
+    agency_codes = dict(
+        (await db.execute(select(Agency.id, Agency.code))).all()
+    )
+
     items = [
         {
             **{c.key: getattr(g, c.key) for c in Guideline.__table__.columns},
+            "exam_relevance": (
+                g.exam_relevance if g.exam_relevance is not None
+                else relevance_score(
+                    g.title, g.item_type, agency_codes.get(g.agency_id), g.exam_refs
+                )
+            ),
             "latest_published_date": (
                 max((v.published_date for v in g.versions), default=None)
                 if g.versions else None
@@ -208,8 +241,16 @@ async def list_guidelines(
         for g in guidelines
     ]
 
+    def _visible(x: dict) -> bool:
+        t = threshold_for(x["item_type"], min_relevance, include_low, excluded, q)
+        return t is None or x["exam_relevance"] >= t
+
+    items = [x for x in items if _visible(x)]
+
     # 정렬
-    if sort_by == "latest_date":
+    if sort_by == "relevance":
+        items.sort(key=lambda x: x["exam_relevance"], reverse=True)  # 동점은 제목순 유지
+    elif sort_by == "latest_date":
         items.sort(key=lambda x: x["latest_published_date"] or date.min, reverse=True)
     elif sort_by == "version_count":
         items.sort(key=lambda x: x["version_count"], reverse=True)
@@ -422,6 +463,7 @@ async def list_recent_changes(
     기준은 실제 발행일(published_date). 시스템 탐지 시각(detected_at)이 아님.
     """
     from datetime import date as date_cls
+
     from app.models.agency import Agency
 
     cutoff = date_cls.today() - timedelta(days=days)

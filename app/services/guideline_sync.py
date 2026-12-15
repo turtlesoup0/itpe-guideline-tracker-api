@@ -22,6 +22,10 @@ from app.services.exclusion_analysis import (
     load_approved_patterns_sync,
     matched_approved_pattern,
 )
+from app.services.noise_rules import STAGE as NOISE_STAGE
+from app.services.noise_rules import match_noise_rule
+from app.services.noise_rules import note_for as noise_note_for
+from app.services.relevance import score as relevance_score
 from app.services.url_key import normalize_decision_url
 from app.models.guideline import Guideline, GuidelineCategory, GuidelineVersion
 
@@ -551,6 +555,18 @@ async def sync_crawl_results(
             filtered_count += 1
             continue
 
+        # 0-1-2) 활성 잡음 규칙 (범주가 분명한 공고·행사류 — noise_rules.py)
+        noise = match_noise_rule(item.title, agency_code, config_item_type)
+        if noise:
+            _upsert_decision(
+                db.add, decision_cache,
+                agency_id=agency_id, config_label=config_label, item=item,
+                outcome=DecisionOutcome.EXCLUDED, stage=NOISE_STAGE,
+                reason=noise_note_for(noise),
+            )
+            filtered_count += 1
+            continue
+
         # 0-2) 분류.
         #    - 기판정 ACCEPTED 캐시가 있으면 재판정 생략.
         #    - announcement 소스: 키워드 매칭 여부와 무관하게 LLM 게이트.
@@ -744,6 +760,7 @@ async def sync_crawl_results(
             item_type=target_type,
             source_url=item.url,
             pdf_url=pdf_url,
+            exam_relevance=relevance_score(item.title, target_type, agency_code),
             duplicate_of_id=dup_of,
         )
         db.add(guideline)
@@ -908,6 +925,17 @@ def sync_crawl_results_sync(
             filtered_count += 1
             continue
 
+        noise = match_noise_rule(item.title, agency_code, config_item_type)
+        if noise:
+            _upsert_decision(
+                db.add, decision_cache,
+                agency_id=agency_id, config_label=config_label, item=item,
+                outcome=DecisionOutcome.EXCLUDED, stage=NOISE_STAGE,
+                reason=noise_note_for(noise),
+            )
+            filtered_count += 1
+            continue
+
         # 분류: ACCEPTED 캐시 → 생략, announcement 소스 → 전건 LLM 게이트,
         # guideline 소스 → 제목 3단계 (async 버전과 동일 정책)
         accept_reason: str | None = None
@@ -1047,6 +1075,7 @@ def sync_crawl_results_sync(
             item_type=target_type,
             source_url=item.url,
             pdf_url=pdf_url,
+            exam_relevance=relevance_score(item.title, target_type, agency_code),
         )
         db.add(g)
         db.flush()
