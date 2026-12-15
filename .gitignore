@@ -25,3 +25,6 @@ htmlcov/
 # Celery
 celerybeat-schedule
 celerybeat.pid
+
+# DB 백업 (scripts/apply_exam_coverage.sh)
+backups/
