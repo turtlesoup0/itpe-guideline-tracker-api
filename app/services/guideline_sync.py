@@ -113,6 +113,15 @@ def _url_key(url: str) -> str:
     return normalize_decision_url(url) or url
 
 
+def _needs_date_check(fp: str | None) -> bool:
+    """지문만으로 이미 수집한 버전인지 알 수 없어 발행일도 비교해야 하는가.
+
+    path: 지문은 게시물 URL에서 나오는데 버전에는 URL이 저장되지 않는다. 다른 게시물이
+    같은 문서로 묶이면 다음 크롤에서 그 지문을 못 찾아 매번 새 버전이 붙는다.
+    """
+    return fp is None or fp.startswith("path:")
+
+
 def normalize_title(title: str) -> str:
     """비교용 제목 정규화.
 
@@ -723,8 +732,8 @@ async def sync_crawl_results(
                 skipped_count += 1
                 continue
 
-            # fingerprint를 못 구한 경우에만 날짜 기반 fallback
-            if new_fp is None and pub_date in existing_dates:
+            # 저장된 지문으로 비교할 수 없는 경우 날짜 기반 fallback
+            if _needs_date_check(new_fp) and pub_date in existing_dates:
                 skipped_count += 1
                 continue
 
@@ -1068,7 +1077,7 @@ def sync_crawl_results_sync(
                     ex.item_type = target_type
                 skipped_count += 1
                 continue
-            if new_fp is None and pub_date in dates:
+            if _needs_date_check(new_fp) and pub_date in dates:
                 skipped_count += 1
                 continue
 

@@ -89,3 +89,54 @@ def test_fsc_registry_targets_have_date_selector():
     fsc = next(s for s in AGENCY_SEEDS if s.code == "FSC")
     bbs = [t for t in fsc.targets if t.source_type == "bbs_list"]
     assert bbs and all(t.date_selector == ".day" for t in bbs)
+
+
+def _sync_same_post_daily(monkeypatch, urls, published):
+    """이미 수집된 문서와 제목이 같은 '다른 게시물'을 며칠 연속 수집했을 때의 버전 수."""
+    from types import SimpleNamespace
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from app.crawlers.base import CrawledItem
+    from app.models import Agency, Guideline, GuidelineVersion
+    from app.models.base import Base
+    from app.services import guideline_sync, llm_classifier
+
+    monkeypatch.setattr(
+        llm_classifier, "classify_with_llm_sync",
+        lambda **_: SimpleNamespace(is_guideline=True, confidence="high", reason="t"),
+    )
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    title = "금융권 AI 보안 가이드라인 개정"
+    with Session(engine) as db:
+        agency = Agency(code="FSC", name="금융위원회", short_name="금융위",
+                        homepage_url="https://www.fsc.go.kr")
+        db.add(agency)
+        db.flush()
+        g = Guideline(agency_id=agency.id, title=title, category="OTHER", source_url=FSC_P1)
+        g.category = list(type(g).category.type.enum_class)[0]
+        g.versions.append(GuidelineVersion(published_date=date(2026, 11, 1)))
+        db.add(g)
+        db.commit()
+        for url, day in zip(urls, published):
+            item = CrawledItem(title=title, url=url)
+            item.published_date = day
+            guideline_sync.sync_crawl_results_sync(
+                agency_id=agency.id, items=[item], db=db, config_label="보도자료",
+                agency_name="금융위원회", config_item_type="announcement", agency_code="FSC",
+            )
+            db.commit()
+        return db.query(GuidelineVersion).count()
+
+
+def test_merged_other_post_adds_one_version_only(monkeypatch):
+    """같은 문서로 묶인 다른 게시물은 URL·지문이 저장되지 않아 매일 새로 보인다."""
+    other = FSC_P1.replace("88133", "88200")
+    assert _sync_same_post_daily(monkeypatch, [other] * 3, [date(2026, 11, 20)] * 3) == 2
+
+
+def test_merged_post_with_new_date_still_adds_version(monkeypatch):
+    a, b = (FSC_P1.replace("88133", n) for n in ("88200", "88300"))
+    assert _sync_same_post_daily(monkeypatch, [a, b], [date(2026, 11, 20), date(2026, 11, 25)]) == 3
